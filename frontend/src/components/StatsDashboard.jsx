@@ -271,11 +271,13 @@ const StatsDashboard = () => {
         // Finalizar array de semanas para el Desglose Mensual
         const monthlyBreakdownData = monthlyBreakdownWeeks.map(week => {
             const chartData = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map(d => ({ day: d, total: week.daysMap[d] }));
-            return { label: week.label, chartData };
+            const weekTotal = chartData.reduce((acc, d) => acc + (d.total || 0), 0);
+            return { label: week.label, chartData, weekTotal };
         });
+        const weeklyTotal = salesData.reduce((acc, d) => acc + (d.total || 0), 0);
         const availableYears = Array.from(availableYearsSet).sort((a,b) => b - a);
 
-        return { totalProducts, totalValue, lowStockItems, chartData, salesData, salesByVendor, salesByMonth, vendorMonthlyDetail, monthlyBreakdownData, availableYears };
+        return { totalProducts, totalValue, lowStockItems, chartData, salesData, weeklyTotal, salesByVendor, salesByMonth, vendorMonthlyDetail, monthlyBreakdownData, availableYears };
     }, [inventory, salesHistory, userRole, userName, selectedVendor, selectedYear, selectedMonth, globalYear]);
 
     if (loading) return (
@@ -403,10 +405,16 @@ const StatsDashboard = () => {
                     {(userRole !== 'admin' || tabIndex === 0) && (
                         <Grid item xs={12} lg={6}>
                             <Paper elevation={3} sx={{ p: 3, borderRadius: 4, height: '100%' }}>
-                                <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    <ShowChart color="primary" /> 
-                                    {userRole === 'admin' ? 'Ventas Globales (Semana)' : 'Mis Ventas (Semana)'}
-                                </Typography>
+                                <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 1 }}>
+                                        <ShowChart color="primary" /> 
+                                        {userRole === 'admin' ? 'Ventas Globales (Semana)' : 'Mis Ventas (Semana)'}
+                                    </Typography>
+                                    <Box sx={{ px: 2, py: 0.5, borderRadius: 2, bgcolor: '#e3f2fd', border: '1px solid #90caf9', textAlign: 'right' }}>
+                                        <Typography variant="caption" sx={{ display: 'block', color: '#1565c0', lineHeight: 1.2 }}>Total semana</Typography>
+                                        <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: '#0d47a1', lineHeight: 1.3 }}>{formatCurrency(stats.weeklyTotal || 0)}</Typography>
+                                    </Box>
+                                </Box>
                                 <Divider sx={{ mb: 3 }} />
                                 {/* Scroll horizontal solo si es necesario */}
                                 <div style={{ width: '100%', height: 350, overflowX: 'auto', overflowY: 'hidden' }}> 
@@ -637,9 +645,15 @@ const StatsDashboard = () => {
                                         <Grid item xs={12} lg={6} key={index}>
                                             <Card variant="outlined" sx={{ borderRadius: 2 }}>
                                                 <CardContent>
-                                                    <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 2, color: '#1976d2' }}>
-                                                        Semana {index + 1}: {week.label}
-                                                    </Typography>
+                                                    <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                                                        <Typography variant="subtitle1" fontWeight="bold" sx={{ color: '#1976d2' }}>
+                                                            Semana {index + 1}: {week.label}
+                                                        </Typography>
+                                                        <Box sx={{ px: 1.5, py: 0.5, borderRadius: 2, bgcolor: '#fff3e0', border: '1px solid #ffcc80', textAlign: 'right' }}>
+                                                            <Typography variant="caption" sx={{ display: 'block', color: '#e65100', lineHeight: 1.2 }}>Total semana</Typography>
+                                                            <Typography variant="subtitle2" sx={{ fontWeight: 'bold', color: '#bf360c', lineHeight: 1.3 }}>{formatCurrency(week.weekTotal || 0)}</Typography>
+                                                        </Box>
+                                                    </Box>
                                                     <div style={{ width: '100%', height: 250, overflowX: 'auto', overflowY: 'hidden' }}> 
                                                         <div style={{ minWidth: '400px', height: '100%' }}>
                                                             {mounted && (
