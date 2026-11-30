@@ -274,10 +274,11 @@ const StatsDashboard = () => {
             const weekTotal = chartData.reduce((acc, d) => acc + (d.total || 0), 0);
             return { label: week.label, chartData, weekTotal };
         });
+        const yearTotal = salesByMonth.reduce((acc, d) => acc + (d.total || 0), 0);
         const weeklyTotal = salesData.reduce((acc, d) => acc + (d.total || 0), 0);
         const availableYears = Array.from(availableYearsSet).sort((a,b) => b - a);
 
-        return { totalProducts, totalValue, lowStockItems, chartData, salesData, weeklyTotal, salesByVendor, salesByMonth, vendorMonthlyDetail, monthlyBreakdownData, availableYears };
+        return { totalProducts, totalValue, lowStockItems, chartData, salesData, weeklyTotal, yearTotal, salesByVendor, salesByMonth, vendorMonthlyDetail, monthlyBreakdownData, availableYears };
     }, [inventory, salesHistory, userRole, userName, selectedVendor, selectedYear, selectedMonth, globalYear]);
 
     if (loading) return (
@@ -557,6 +558,11 @@ const StatsDashboard = () => {
                             <Paper elevation={3} sx={{ p: 3, borderRadius: 4 }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
                                     <Typography variant="h6" sx={{ fontWeight: 'bold' }}>Tendencia Global</Typography>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                                    <Box sx={{ px: 2, py: 0.5, borderRadius: 2, bgcolor: '#e8f5e9', border: '1px solid #a5d6a7', textAlign: 'right' }}>
+                                        <Typography variant="caption" sx={{ display: 'block', color: '#2e7d32', lineHeight: 1.2 }}>Total {globalYear}</Typography>
+                                        <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: '#1b5e20', lineHeight: 1.3 }}>{formatCurrency(stats.yearTotal || 0)}</Typography>
+                                    </Box>
                                     <FormControl size="small" sx={{ minWidth: 120 }}>
                                         <InputLabel>Año</InputLabel>
                                         <Select
@@ -569,6 +575,7 @@ const StatsDashboard = () => {
                                             ))}
                                         </Select>
                                     </FormControl>
+                                    </Box>
                                 </Box>
                                 <Divider sx={{ mb: 3 }} />
                                 <Alert severity="info" sx={{ mb: 2 }}>Haz click en la barra de un mes para ver sus productos estancados en el Remate.</Alert>
