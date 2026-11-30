@@ -14,8 +14,10 @@ import {
     ReceiptLong,    // Icono para Personalizar Recibo
     ExitToApp,       // Icono para Salir
     Handyman,
-    Sell            // Icono para Remate
+    Sell,           // Icono para Remate
+    Store           // Icono para Tiendas
 } from '@mui/icons-material';
+import TiendaSelector from './TiendaSelector';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 // URL del logo proporcionada
@@ -42,6 +44,7 @@ const Sidebar = ({ handleLogout, user }) => {
     // 2. Menú de Administrador (Se agregan si el rol es admin)
     if (user?.rol === 'admin') {
         menuItems.push({ text: 'Reportes Financieros', icon: <Assessment />, path: '/reports' });
+        menuItems.push({ text: 'Tiendas y Traslados', icon: <Store />, path: '/tiendas' });
         menuItems.push({ text: 'Usuarios', icon: <People />, path: '/users' });
         menuItems.push({ text: 'Auditoría', icon: <History />, path: '/audit' });
         // Configuración del Recibo
@@ -100,6 +103,9 @@ const Sidebar = ({ handleLogout, user }) => {
                     </Typography>
                 </Box>
             </Box>
+
+            {/* TIENDA ACTIVA */}
+            <TiendaSelector user={user} />
 
             {/* LISTA DE NAVEGACIÓN */}
             <List sx={{ mt: 2 }}>

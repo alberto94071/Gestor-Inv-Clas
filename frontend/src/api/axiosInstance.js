@@ -1,14 +1,22 @@
 // src/api/axiosInstance.js
 import axios from 'axios';
 
-// Define la URL base de tu backend de Express
-const API = axios.create({
-  // 🛑 CRÍTICO: Asegúrate de que esta URL coincida con la de tu servidor Express
-  // Tu backend está corriendo en http://localhost:3000
-  baseURL: 'https://inventario-pos-api.onrender.com/api', 
-  headers: {
-    'Content-Type': 'application/json',
-  },
+// URL del backend. Se puede cambiar con VITE_API_URL sin tocar código.
+var API = axios.create({
+    baseURL: import.meta.env.VITE_API_URL || 'https://inventario-pos-api.onrender.com/api',
+    headers: {
+        'Content-Type': 'application/json',
+    },
+});
+
+// Tienda activa: el admin la elige en el menú lateral. El backend la usa para
+// filtrar stock, ventas, ticket, etc. (a un cajero el backend le impone la suya).
+API.interceptors.request.use(function addTienda(config) {
+    var tienda = localStorage.getItem('tiendaActiva');
+    if (tienda) {
+        config.headers['X-Tienda-Id'] = tienda;
+    }
+    return config;
 });
 
 export default API;

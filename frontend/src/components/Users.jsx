@@ -20,8 +20,19 @@ const Users = () => {
         nombre: '',
         email: '',
         password: '',
-        rol: 'cajero'
+        rol: 'cajero',
+        tienda_id: 1
     });
+    const [tiendas, setTiendas] = useState([]);
+
+    const fetchTiendas = async () => {
+        try {
+            const res = await API.get('/tiendas', { headers: { Authorization: `Bearer ${localStorage.getItem('authToken')}` } });
+            setTiendas(res.data || []);
+        } catch (err) {
+            console.error('Error al cargar tiendas', err);
+        }
+    };
 
     const fetchUsers = async () => {
         try {
@@ -42,7 +53,7 @@ const Users = () => {
         }
     };
 
-    useEffect(() => { fetchUsers(); }, []);
+    useEffect(() => { fetchUsers(); fetchTiendas(); }, []);
 
     const showToast = (msg, severity = 'success') => {
         setToast({ open: true, msg, severity });
@@ -51,10 +62,10 @@ const Users = () => {
     const handleOpenModal = (user = null) => {
         if (user) {
             setSelectedUser(user);
-            setFormData({ nombre: user.nombre, email: user.email, password: '', rol: user.rol });
+            setFormData({ nombre: user.nombre, email: user.email, password: '', rol: user.rol, tienda_id: user.tienda_id ?? (user.rol === 'admin' ? '' : 1) });
         } else {
             setSelectedUser(null);
-            setFormData({ nombre: '', email: '', password: '', rol: 'cajero' });
+            setFormData({ nombre: '', email: '', password: '', rol: 'cajero', tienda_id: 1 });
         }
         setOpenModal(true);
     };
@@ -117,6 +128,7 @@ const Users = () => {
                             <TableCell>Nombre</TableCell>
                             <TableCell>Email</TableCell>
                             <TableCell>Rol</TableCell>
+                            <TableCell>Tienda</TableCell>
                             <TableCell align="center">Acciones</TableCell>
                         </TableRow>
                     </TableHead>
@@ -132,6 +144,9 @@ const Users = () => {
                                 <TableCell>{user.email}</TableCell>
                                 <TableCell>
                                     <Chip label={user.rol} color={user.rol === 'admin' ? 'secondary' : 'primary'} />
+                                </TableCell>
+                                <TableCell>
+                                    {user.tienda || (user.rol === 'admin' ? 'Todas' : 'Tienda Principal')}
                                 </TableCell>
                                 <TableCell align="center">
                                     <IconButton onClick={() => handleOpenModal(user)} color="primary"><Edit /></IconButton>
@@ -150,9 +165,20 @@ const Users = () => {
                     <TextField label="Nombre" fullWidth margin="dense" value={formData.nombre} onChange={(e) => setFormData({...formData, nombre: e.target.value})} />
                     <TextField label="Email" fullWidth margin="dense" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} />
                     <TextField label="Password" type="password" fullWidth margin="dense" value={formData.password} onChange={(e) => setFormData({...formData, password: e.target.value})} />
-                    <TextField select label="Rol" fullWidth margin="dense" value={formData.rol} onChange={(e) => setFormData({...formData, rol: e.target.value})}>
+                    <TextField select label="Rol" fullWidth margin="dense" value={formData.rol} onChange={(e) => setFormData({...formData, rol: e.target.value, tienda_id: e.target.value === 'admin' ? '' : (formData.tienda_id || 1)})}>
                         <MenuItem value="cajero">Cajero</MenuItem>
                         <MenuItem value="admin">Admin</MenuItem>
+                    </TextField>
+                    <TextField
+                        select label="Tienda" fullWidth margin="dense"
+                        value={formData.tienda_id ?? ''}
+                        onChange={(e) => setFormData({...formData, tienda_id: e.target.value})}
+                        helperText={formData.rol === 'admin' ? 'El admin puede trabajar en todas las tiendas' : 'El cajero solo verá y venderá en esta tienda'}
+                    >
+                        {formData.rol === 'admin' && <MenuItem value="">Todas las tiendas</MenuItem>}
+                        {tiendas.filter(t => t.activa || t.id === formData.tienda_id).map(t => (
+                            <MenuItem key={t.id} value={t.id}>{t.nombre}</MenuItem>
+                        ))}
                     </TextField>
                 </DialogContent>
                 <DialogActions>

@@ -16,7 +16,10 @@ router.post('/login', async (req, res) => {
     }
 
     try {
-        const result = await db.query('SELECT * FROM usuarios WHERE email = $1', [email]);
+        const result = await db.query(
+            'SELECT u.*, t.nombre AS tienda_nombre FROM usuarios u LEFT JOIN tiendas t ON t.id = u.tienda_id WHERE u.email = $1',
+            [email]
+        );
         
         if (result.rows.length === 0) {
             return res.status(401).json({ error: 'Credenciales inválidas.' });
@@ -42,9 +45,10 @@ router.post('/login', async (req, res) => {
         const token = jwt.sign(
             { 
                 userId: user.id,   
-                rol: user.rol,     
-                nombre: user.nombre 
-            }, 
+                rol: user.rol,
+                nombre: user.nombre,
+                tienda_id: user.tienda_id || null
+            },
             process.env.JWT_SECRET || 'secreto_super_seguro', 
             { expiresIn: '12h' }
         );
@@ -56,8 +60,10 @@ router.post('/login', async (req, res) => {
                 id: user.id,
                 nombre: user.nombre, 
                 rol: user.rol,
-                email: user.email
-            } 
+                email: user.email,
+                tienda_id: user.tienda_id || null,
+                tienda_nombre: user.tienda_nombre || null
+            }
         });
 
     } catch (error) {

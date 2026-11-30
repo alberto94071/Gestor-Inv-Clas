@@ -50,6 +50,16 @@ const Login = ({ handleLogin }) => {
             localStorage.setItem('authToken', token);
             localStorage.setItem('user', JSON.stringify(user)); // ¡Esto habilita el botón eliminar!
 
+            // Tienda activa: el cajero usa la suya; el admin conserva la última que eligió
+            // (o su tienda asignada / la principal la primera vez).
+            if ((user.rol || '').toLowerCase() === 'admin') {
+                if (!localStorage.getItem('tiendaActiva')) {
+                    localStorage.setItem('tiendaActiva', String(user.tienda_id || 1));
+                }
+            } else {
+                localStorage.setItem('tiendaActiva', String(user.tienda_id || 1));
+            }
+
             // 3. Actualizar estado global
             handleLogin(user);
 

@@ -14,6 +14,7 @@ import Users from './components/Users';
 import AuditLog from './components/AuditLog';
 import AdminTools from './components/AdminTools';
 import Remate from './components/Remate';
+import Tiendas from './components/Tiendas';
 import Footer from './components/Footer'; // 🟢 1. IMPORTAMOS EL FOOTER
 
 function App() {
@@ -37,8 +38,13 @@ function App() {
             const storedUser = localStorage.getItem('user');
 
             if (token && storedUser) {
+                const parsedUser = JSON.parse(storedUser);
+                // Sesiones iniciadas antes de multi-tienda: arrancan en la tienda principal
+                if (!localStorage.getItem('tiendaActiva')) {
+                    localStorage.setItem('tiendaActiva', String(parsedUser.tienda_id || 1));
+                }
                 setIsAuthenticated(true);
-                setUser(JSON.parse(storedUser));
+                setUser(parsedUser);
             } else {
                 setIsAuthenticated(false);
                 setUser(null);
@@ -56,6 +62,8 @@ function App() {
     const handleLogout = () => {
         localStorage.removeItem('authToken');
         localStorage.removeItem('user');
+        // Si el siguiente en entrar es un cajero, el login le asigna su tienda
+        if ((user?.rol || '').toLowerCase() !== 'admin') localStorage.removeItem('tiendaActiva');
         setIsAuthenticated(false);
         setUser(null);
     };
@@ -125,6 +133,7 @@ function App() {
                                             <Route path="/users" element={<Users />} />
                                             <Route path="/audit" element={<AuditLog />} />
                                             <Route path="/admin-tools" element={<AdminTools />} />
+                                            <Route path="/tiendas" element={<Tiendas />} />
                                         </>
                                     )}
                                     
