@@ -410,6 +410,9 @@ const PointOfSale = () => {
                         sx={{ mb: 2 }}
                     />
                     
+                    {localStorage.getItem('tiendaActiva') === 'all' && (
+                        <Alert severity="warning" sx={{ mb: 1 }}>Estás en "Todas las tiendas". Elige una tienda en el menú lateral para poder vender.</Alert>
+                    )}
                     {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
                     {successMsg && <Alert severity="success" sx={{ mb: 1 }}>{successMsg}</Alert>}
                     

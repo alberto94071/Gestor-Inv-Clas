@@ -149,6 +149,16 @@ const AdminTools = () => {
         <Paper sx={{ p: 4, borderRadius: 3, elevation: 3, maxWidth: 800, margin: '0 auto' }}>
             {renderBackButton('🖨️ Configuración del Recibo')}
             <Divider sx={{ mb: 4 }} />
+            {localStorage.getItem('tiendaActiva') === 'all' ? (
+                <Alert severity="warning" sx={{ mb: 3 }}>
+                    Estás en "Todas las tiendas". Elige una tienda en el menú lateral para editar su recibo.
+                </Alert>
+            ) : (
+                <Alert severity="info" sx={{ mb: 3 }}>
+                    Editando el recibo de: <b>{config.tienda_nombre || 'la tienda seleccionada'}</b>
+                    {config.es_propia === false && ' (todavía usa el de la Tienda Principal; al guardar se crea uno propio)'}
+                </Alert>
+            )}
             
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <TextField 
