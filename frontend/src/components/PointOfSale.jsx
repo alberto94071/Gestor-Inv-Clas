@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+// Copias locales para poder seguir vendiendo si se va el internet
+const CACHE_INVENTARIO = 'pos_inventario_cache';
+const CACHE_TICKET = 'pos_ticket_config_cache';
 import { 
     Box, Paper, Typography, TextField, Button, 
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -10,6 +13,8 @@ import {
 } from '@mui/icons-material';
 import API from '../api/axiosInstance'; 
 import PaymentDialog from './PaymentDialog';
+import PendingSalesBanner from './PendingSalesBanner';
+import { nuevoIdVenta, enviarVenta, agregarPendiente, clasificarError, mensajeError } from '../utils/ventasPendientes';
 import { calcularDescuentos, filaDescuento80mm, totales80mm, notaDescuentoCarta, totalesCarta } from '../utils/recibo';
 
 // Helper moneda
@@ -40,6 +45,9 @@ const PointOfSale = () => {
     const [pagoOpen, setPagoOpen] = useState(false);
 
     const inputRef = useRef(null);
+    // Candado contra doble clic / doble Enter: solo una venta a la vez
+    const enviandoRef = useRef(false);
+    const [avisoOffline, setAvisoOffline] = useState(null);
 
     // =========================================================
     // 🟢 VALIDACIÓN DE ROL (BASADA EN STATSDASHBOARD)
@@ -91,9 +99,17 @@ const PointOfSale = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setInventory(response.data);
+            try { localStorage.setItem(CACHE_INVENTARIO, JSON.stringify(response.data)); } catch (e) { /* sin espacio */ }
         } catch (err) {
             console.error(err);
-            setError("Error al conectar con el inventario.");
+            // Sin conexión: usamos la última copia del inventario para poder seguir vendiendo
+            const cache = localStorage.getItem(CACHE_INVENTARIO);
+            if (cache) {
+                setInventory(JSON.parse(cache));
+                setAvisoOffline('Sin conexión: usando la última copia del inventario. Las ventas se guardarán y se enviarán al volver el internet.');
+            } else {
+                setError("Error al conectar con el inventario.");
+            }
         }
     };
 
@@ -102,7 +118,12 @@ const PointOfSale = () => {
             const token = localStorage.getItem('authToken');
             const res = await API.get('/inventory/config/ticket', { headers: { Authorization: `Bearer ${token}` } });
             setTicketConfig(res.data || {});
-        } catch (e) { console.error("Error cargando config ticket", e); }
+            try { localStorage.setItem(CACHE_TICKET, JSON.stringify(res.data || {})); } catch (e) { /* sin espacio */ }
+        } catch (e) {
+            console.error("Error cargando config ticket", e);
+            const cache = localStorage.getItem(CACHE_TICKET);
+            if (cache) setTicketConfig(JSON.parse(cache));
+        }
     };
 
     useEffect(() => {
@@ -203,19 +224,45 @@ const PointOfSale = () => {
 
     const procesarVenta = async (pago) => {
         if (cart.length === 0) return;
+        if (enviandoRef.current) return; // ya se está enviando: ignorar el segundo clic
+        enviandoRef.current = true;
         setLoading(true);
         setError(null);
+
+        // Una venta = un código único. Si el internet falla y se reintenta,
+        // el servidor reconoce el código y NO la registra dos veces.
+        const venta = {
+            venta_id: nuevoIdVenta(),
+            fecha_venta: new Date().toISOString(),
+            vendedor: userName,
+            total: total,
+            items: cart.map(item => ({
+                codigo_barras: item.codigo_barras,
+                cantidad: item.qty,
+                precio_venta: item.precio_venta,
+                nombre: item.nombre
+            }))
+        };
+
+        let enCola = false;
         try {
-            const token = localStorage.getItem('authToken');
-            
-            for (const item of cart) {
-                await API.post('/inventory/scan-out', {
-                    codigo_barras: item.codigo_barras,
-                    cantidad: item.qty,
-                    precio_venta: item.precio_venta 
-                }, { headers: { Authorization: `Bearer ${token}` } });
+            await enviarVenta(venta);
+        } catch (err) {
+            if (clasificarError(err) === 'rechazada') {
+                // El servidor dijo que no (ej. sin stock): no se registró nada, el carrito queda igual
+                setError(mensajeError(err));
+                setPagoOpen(false);
+                setLoading(false);
+                enviandoRef.current = false;
+                focusInput();
+                return;
             }
-            
+            // Sin internet / servidor no responde: la venta queda en cola y se enviará sola
+            agregarPendiente(venta);
+            enCola = true;
+        }
+
+        try {
             const currentCart = [...cart];
             const ticketId = Date.now();
             
@@ -226,20 +273,31 @@ const PointOfSale = () => {
             setLastSalePago(pago);
             setPagoOpen(false);
 
-            await handlePrintTicket(cartConNormal, ticketId, userName, pago);
-
-            setSuccessMsg(pago && pago.metodo === 'efectivo' && pago.cambio > 0
-                ? `¡Venta registrada! Cambio a entregar: ${formatCurrency(pago.cambio)}`
-                : "¡Venta registrada con éxito!");
+            // Vaciar el carrito ANTES de imprimir: así no hay forma de volver a cobrar lo mismo
             setCart([]); 
             localStorage.removeItem('pos_persistent_cart');
-            loadInventory();
-        } catch (err) {
-            const msg = err.response?.data?.error || "Error al procesar la venta.";
-            setError(msg);
-            setPagoOpen(false);
+
+            const cambioTxt = pago && pago.metodo === 'efectivo' && pago.cambio > 0 ? ` Cambio a entregar: ${formatCurrency(pago.cambio)}` : '';
+            if (enCola) {
+                // Descontamos de la copia local para no vender lo que ya no hay
+                setInventory(prev => {
+                    const nuevo = prev.map(p => {
+                        const vendido = currentCart.find(i => i.id === p.id);
+                        return vendido ? { ...p, cantidad: Number(p.cantidad) - vendido.qty } : p;
+                    });
+                    try { localStorage.setItem(CACHE_INVENTARIO, JSON.stringify(nuevo)); } catch (e) { /* sin espacio */ }
+                    return nuevo;
+                });
+                setSuccessMsg(`Venta guardada SIN CONEXIÓN. Se enviará sola al volver el internet.${cambioTxt}`);
+            } else {
+                setSuccessMsg(`¡Venta registrada!${cambioTxt}`);
+                loadInventory();
+            }
+
+            await handlePrintTicket(cartConNormal, ticketId, userName, pago);
         } finally {
             setLoading(false);
+            enviandoRef.current = false;
             focusInput();
         }
     };
@@ -449,6 +507,8 @@ const PointOfSale = () => {
                         sx={{ mb: 2 }}
                     />
                     
+                    <PendingSalesBanner isAdmin={isAdmin} onSincronizado={() => { setAvisoOffline(null); loadInventory(); }} />
+                    {avisoOffline && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setAvisoOffline(null)}>{avisoOffline}</Alert>}
                     {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
                     {successMsg && <Alert severity="success" sx={{ mb: 1 }}>{successMsg}</Alert>}
                     

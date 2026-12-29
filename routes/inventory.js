@@ -142,56 +142,165 @@ router.post('/add-stock', authenticateToken, async (req, res) => {
 });
 
 // =====================================================================
-// 5. REGISTRAR VENTA (scan-out)
+// 5. REGISTRAR VENTAS — a prueba de fallos de internet
 // =====================================================================
-router.post('/scan-out', authenticateToken, async (req, res) => {
-    const { codigo_barras, cantidad = 1, precio_venta } = req.body;
-    const userId = req.user ? req.user.userId : null; 
-    const codigoLimpio = codigo_barras ? codigo_barras.trim() : '';
+// Error "esperado" (stock, producto inexistente): se responde con su código y mensaje
+function VentaError(status, message) {
+    this.status = status;
+    this.message = message;
+}
+
+// Resta stock SOLO si alcanza (en una sola instrucción atómica: nunca queda en negativo).
+// Devuelve la nueva cantidad o null si no alcanzó.
+var descontarStock = async function descontarStock(client, productoId, cantidad) {
+    var upd = await client.query(
+        'UPDATE inventario SET cantidad = cantidad - $1 ' +
+        'WHERE id = (SELECT id FROM inventario WHERE producto_id = $2 ORDER BY id LIMIT 1) AND cantidad >= $1 ' +
+        'RETURNING cantidad',
+        [cantidad, productoId]
+    );
+    return upd.rows.length ? upd.rows[0].cantidad : null;
+};
+
+var stockActualDe = async function stockActualDe(client, productoId) {
+    var r = await client.query('SELECT cantidad FROM inventario WHERE producto_id = $1 ORDER BY id LIMIT 1', [productoId]);
+    return r.rows.length ? r.rows[0].cantidad : 0;
+};
+
+// Fecha de la venta: si la venta estuvo en cola (sin internet), usamos la hora en que se hizo,
+// siempre que sea razonable (últimos 7 días, no en el futuro). Si no, la hora del servidor.
+var fechaVentaSegura = function fechaVentaSegura(valor) {
+    if (!valor) return null;
+    var d = new Date(valor);
+    if (isNaN(d.getTime())) return null;
+    var ahora = Date.now();
+    if (d.getTime() > ahora + 5 * 60 * 1000) return null;
+    if (d.getTime() < ahora - 7 * 24 * 60 * 60 * 1000) return null;
+    return d.toISOString();
+};
+
+// ---------------------------------------------------------------------
+// 5a. COBRAR UNA VENTA COMPLETA (POST /checkout)
+// - venta_id: código único generado en la caja. Si la misma venta llega dos veces
+//   (por ejemplo, se reintentó después de que se fue el internet) la segunda NO se registra.
+// - Todo o nada: si un producto no tiene stock, no se registra ninguno.
+// ---------------------------------------------------------------------
+router.post('/checkout', authenticateToken, async function checkout(req, res) {
+    var ventaId = String(req.body.venta_id || '').trim();
+    var items = req.body.items;
+    var userId = req.user ? req.user.userId : null;
+    var fechaVenta = fechaVentaSegura(req.body.fecha_venta);
+
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(ventaId)) {
+        return res.status(400).json({ error: 'Código de venta inválido.' });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ error: 'La venta no tiene productos.' });
+    }
 
     try {
-        await db.query('BEGIN');
-
-        const checkQuery = `
-            SELECT i.producto_id, i.cantidad, p.precio_venta as precio_base, p.nombre 
-            FROM inventario i
-            JOIN productos p ON i.producto_id = p.id
-            WHERE p.codigo_barras = $1
-        `;
-        const check = await db.query(checkQuery, [codigoLimpio]);
-
-        if (check.rows.length === 0) {
-            await db.query('ROLLBACK');
-            return res.status(404).json({ error: 'Producto no encontrado.' });
-        }
-
-        const { producto_id, cantidad: stockActual, precio_base, nombre } = check.rows[0];
-
-        if (stockActual < cantidad) {
-            await db.query('ROLLBACK');
-            return res.status(400).json({ error: `Stock insuficiente de ${nombre}.` });
-        }
-
-        const precioFinal = precio_venta ? parseFloat(precio_venta) : parseFloat(precio_base);
-
-        const update = await db.query(
-            'UPDATE inventario SET cantidad = cantidad - $1 WHERE producto_id = $2 RETURNING cantidad',
-            [cantidad, producto_id]
-        );
-
-        if (userId) {
-            const totalVenta = precioFinal * cantidad;
-            await db.query(
-                'INSERT INTO historial_ventas (producto_id, cantidad, precio_unitario, total_venta, user_id, precio_lista, fecha_venta) VALUES ($1, $2, $3, $4, $5, $6, NOW())',
-                [producto_id, cantidad, precioFinal, totalVenta, userId, parseFloat(precio_base)]
+        var resultado = await db.withTransaction(async function registrar(client) {
+            // 1. "Reclamar" el código de la venta. Si ya existía, es un reintento: no hacer nada.
+            var reclamo = await client.query(
+                'INSERT INTO ventas_procesadas (venta_id, user_id, items, fecha_venta) ' +
+                'VALUES ($1, $2, $3, COALESCE($4::timestamptz, NOW())) ' +
+                'ON CONFLICT (venta_id) DO NOTHING RETURNING venta_id',
+                [ventaId, userId, items.length, fechaVenta]
             );
+            if (reclamo.rowCount === 0) {
+                return { duplicada: true };
+            }
+
+            // 2. Registrar cada producto (descontando stock de forma segura)
+            var total = 0;
+            var detalle = [];
+            for (var i = 0; i < items.length; i++) {
+                var item = items[i];
+                var codigo = item.codigo_barras ? String(item.codigo_barras).trim() : '';
+                var cantidad = parseInt(item.cantidad, 10);
+                if (!codigo || isNaN(cantidad) || cantidad <= 0) {
+                    throw new VentaError(400, 'Producto o cantidad inválida en la venta.');
+                }
+
+                var prod = await client.query(
+                    'SELECT id, nombre, precio_venta FROM productos WHERE codigo_barras = $1',
+                    [codigo]
+                );
+                if (prod.rows.length === 0) throw new VentaError(404, 'Producto no encontrado: ' + codigo);
+                var producto = prod.rows[0];
+
+                var nuevaCantidad = await descontarStock(client, producto.id, cantidad);
+                if (nuevaCantidad === null) {
+                    var disponible = await stockActualDe(client, producto.id);
+                    throw new VentaError(409, 'Stock insuficiente de ' + producto.nombre + ' (disponible: ' + disponible + ').');
+                }
+
+                var precioLista = parseFloat(producto.precio_venta);
+                var precioFinal = item.precio_venta !== undefined && item.precio_venta !== null && item.precio_venta !== ''
+                    ? parseFloat(item.precio_venta) : precioLista;
+                if (isNaN(precioFinal) || precioFinal < 0) precioFinal = precioLista;
+                var totalItem = precioFinal * cantidad;
+                total += totalItem;
+
+                await client.query(
+                    'INSERT INTO historial_ventas (producto_id, cantidad, precio_unitario, total_venta, user_id, precio_lista, venta_id, fecha_venta) ' +
+                    'VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, NOW()))',
+                    [producto.id, cantidad, precioFinal, totalItem, userId, precioLista, ventaId, fechaVenta]
+                );
+                detalle.push({ producto_id: producto.id, nueva_cantidad: nuevaCantidad });
+            }
+
+            await client.query('UPDATE ventas_procesadas SET total = $1 WHERE venta_id = $2', [total, ventaId]);
+            return { duplicada: false, total: total, detalle: detalle };
+        });
+
+        if (resultado.duplicada) {
+            return res.json({ message: 'Esta venta ya estaba registrada (no se cobró dos veces).', duplicada: true, venta_id: ventaId });
         }
-
-        await db.query('COMMIT');
-        return res.json({ message: 'Venta registrada.', nueva_cantidad: update.rows[0].cantidad });
-
+        return res.json({ message: 'Venta registrada.', duplicada: false, venta_id: ventaId, total: resultado.total, detalle: resultado.detalle });
     } catch (error) {
-        await db.query('ROLLBACK');
+        if (error instanceof VentaError) {
+            return res.status(error.status).json({ error: error.message });
+        }
+        console.error('Error en checkout:', error);
+        return res.status(500).json({ error: 'Error al procesar la venta.' });
+    }
+});
+
+// ---------------------------------------------------------------------
+// 5b. REGISTRAR UN SOLO PRODUCTO (scan-out) — se mantiene por compatibilidad,
+// ahora con transacción real y sin permitir stock negativo.
+// ---------------------------------------------------------------------
+router.post('/scan-out', authenticateToken, async function scanOut(req, res) {
+    var cantidad = parseInt(req.body.cantidad, 10) || 1;
+    var precio_venta = req.body.precio_venta;
+    var userId = req.user ? req.user.userId : null;
+    var codigoLimpio = req.body.codigo_barras ? String(req.body.codigo_barras).trim() : '';
+
+    if (cantidad <= 0) return res.status(400).json({ error: 'Cantidad inválida.' });
+
+    try {
+        var nuevaCantidad = await db.withTransaction(async function registrar(client) {
+            var prod = await client.query('SELECT id, nombre, precio_venta FROM productos WHERE codigo_barras = $1', [codigoLimpio]);
+            if (prod.rows.length === 0) throw new VentaError(404, 'Producto no encontrado.');
+            var producto = prod.rows[0];
+
+            var nueva = await descontarStock(client, producto.id, cantidad);
+            if (nueva === null) throw new VentaError(400, 'Stock insuficiente de ' + producto.nombre + '.');
+
+            var precioLista = parseFloat(producto.precio_venta);
+            var precioFinal = precio_venta ? parseFloat(precio_venta) : precioLista;
+            if (userId) {
+                await client.query(
+                    'INSERT INTO historial_ventas (producto_id, cantidad, precio_unitario, total_venta, user_id, precio_lista, fecha_venta) VALUES ($1, $2, $3, $4, $5, $6, NOW())',
+                    [producto.id, cantidad, precioFinal, precioFinal * cantidad, userId, precioLista]
+                );
+            }
+            return nueva;
+        });
+        return res.json({ message: 'Venta registrada.', nueva_cantidad: nuevaCantidad });
+    } catch (error) {
+        if (error instanceof VentaError) return res.status(error.status).json({ error: error.message });
         console.error('Error en scan-out:', error);
         return res.status(500).json({ error: 'Error al procesar la venta.' });
     }
