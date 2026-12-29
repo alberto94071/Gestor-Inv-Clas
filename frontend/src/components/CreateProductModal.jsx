@@ -133,7 +133,7 @@ const CreateProductModal = ({ open, handleClose, fetchInventory, getToken, initi
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
                 
                 <Grid container spacing={2} sx={{ mt: 1 }}>
-                    <Grid item xs={12} sm={4} display="flex" flexDirection="column" alignItems="center">
+                    <Grid size={{ xs: 12, sm: 4 }} display="flex" flexDirection="column" alignItems="center">
                         <Box sx={{ width: 160, height: 160, border: '2px dashed #ccc', display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderRadius: 2, mb: 1, bgcolor: '#f5f5f5' }}>
                             {preview ? (
                                 <img src={preview} alt="Prenda" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -147,12 +147,12 @@ const CreateProductModal = ({ open, handleClose, fetchInventory, getToken, initi
                         </Button>
                     </Grid>
 
-                    <Grid item xs={12} sm={8}>
+                    <Grid size={{ xs: 12, sm: 8 }}>
                         <Grid container spacing={2}>
-                            <Grid item xs={12} sm={6}><TextField label="Nombre *" name="nombre" fullWidth value={formData.nombre} onChange={handleChange} /></Grid>
-                            <Grid item xs={12} sm={6}><TextField label="Marca" name="marca" fullWidth value={formData.marca} onChange={handleChange} /></Grid>
+                            <Grid size={{ xs: 12, sm: 6 }}><TextField label="Nombre *" name="nombre" fullWidth value={formData.nombre} onChange={handleChange} /></Grid>
+                            <Grid size={{ xs: 12, sm: 6 }}><TextField label="Marca" name="marca" fullWidth value={formData.marca} onChange={handleChange} /></Grid>
                             
-                            <Grid item xs={12} sm={6}>
+                            <Grid size={{ xs: 12, sm: 6 }}>
                                 <FormControl fullWidth>
                                     <InputLabel>Categoría</InputLabel>
                                     <Select name="categoria" value={formData.categoria} onChange={handleChange} label="Categoría">
@@ -162,7 +162,7 @@ const CreateProductModal = ({ open, handleClose, fetchInventory, getToken, initi
                                 </FormControl>
                             </Grid>
 
-                            <Grid item xs={12} sm={6}>
+                            <Grid size={{ xs: 12, sm: 6 }}>
                                 <FormControl fullWidth disabled={!formData.categoria || availableGeneros.length === 0}>
                                     <InputLabel>Género</InputLabel>
                                     <Select name="genero" value={formData.genero} onChange={handleChange} label="Género">
@@ -172,22 +172,22 @@ const CreateProductModal = ({ open, handleClose, fetchInventory, getToken, initi
                                 </FormControl>
                             </Grid>
 
-                            <Grid item xs={12}>
+                            <Grid size={12}>
                                 <TextField label="Descripción" name="descripcion" fullWidth multiline rows={2} value={formData.descripcion} onChange={handleChange} />
                             </Grid>
                         </Grid>
                     </Grid>
 
-                    <Grid item xs={12} sm={4}><TextField label="Precio (Q) *" name="precio_venta" type="number" fullWidth value={formData.precio_venta} onChange={handleChange} /></Grid>
-                    <Grid item xs={12} sm={4}><TextField label="Color" name="color" fullWidth value={formData.color} onChange={handleChange} /></Grid>
-                    <Grid item xs={12} sm={4}>
+                    <Grid size={{ xs: 12, sm: 4 }}><TextField label="Precio (Q) *" name="precio_venta" type="number" fullWidth value={formData.precio_venta} onChange={handleChange} /></Grid>
+                    <Grid size={{ xs: 12, sm: 4 }}><TextField label="Color" name="color" fullWidth value={formData.color} onChange={handleChange} /></Grid>
+                    <Grid size={{ xs: 12, sm: 4 }}>
                         <TextField 
                             label="Código de Barras" name="codigo_barras" fullWidth value={formData.codigo_barras} onChange={handleChange} 
                             helperText="Si vacío, se genera automático."
                         />
                     </Grid>
 
-                    <Grid item xs={12}>
+                    <Grid size={12}>
                         {availableTallas.length > 0 ? (
                             <Box sx={{ p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#fafafa' }}>
                                 <Typography variant="subtitle2" color="textSecondary" display="block" gutterBottom>Tallas de {formData.categoria} ({formData.genero}) - Haz clic para seleccionar:</Typography>
