@@ -48,6 +48,25 @@ const runMigrations = async () => {
             ADD COLUMN IF NOT EXISTS precio_lista NUMERIC(10,2) NULL;
         `);
 
+        // Ventas a prueba de fallos de internet:
+        // cada venta trae un código único (venta_id). Si llega dos veces, la segunda se ignora.
+        // Solo se AGREGA una tabla y una columna; no se modifica ningún dato existente.
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS ventas_procesadas (
+                venta_id VARCHAR(64) PRIMARY KEY,
+                user_id INTEGER,
+                total NUMERIC(12,2),
+                items INTEGER,
+                fecha_venta TIMESTAMPTZ,
+                fecha_registro TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+            );
+        `);
+        await pool.query(`
+            ALTER TABLE historial_ventas
+            ADD COLUMN IF NOT EXISTS venta_id VARCHAR(64) NULL;
+        `);
+        await pool.query(`CREATE INDEX IF NOT EXISTS historial_ventas_venta_id_idx ON historial_ventas (venta_id);`);
+
         // Insert default categories
         console.log('Verificando categorías por defecto...');
         const defaultCats = [
@@ -114,7 +133,25 @@ pool.connect((err, client, release) => {
     release(); 
 });
 
+// Transacción REAL: todas las consultas en la MISMA conexión.
+// (db.query('BEGIN') sobre el pool no sirve: cada consulta puede ir por otra conexión)
+const withTransaction = async (fn) => {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await fn(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        try { await client.query('ROLLBACK'); } catch (e) { /* ignorar */ }
+        throw err;
+    } finally {
+        client.release();
+    }
+};
+
 module.exports = {
     query: (text, params) => pool.query(text, params),
     pool,
+    withTransaction,
 };

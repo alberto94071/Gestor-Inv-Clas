@@ -1,5 +1,6 @@
 // src/App.jsx
 import React, { useState, useEffect } from 'react';
+import { iniciarSincronizacion } from './utils/ventasPendientes';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Box, CssBaseline, CircularProgress } from '@mui/material';
 
@@ -22,6 +23,12 @@ function App() {
     const [loading, setLoading] = useState(true);
 
     // 1. Verificar sesión y Firma de Autoría
+    // Envía en segundo plano las ventas que quedaron guardadas sin internet
+    useEffect(() => {
+        if (!isAuthenticated) return undefined;
+        return iniciarSincronizacion();
+    }, [isAuthenticated]);
+
     useEffect(() => {
         // --- FIRMA DEL DESARROLLADOR EN CONSOLA (Hacker style) ---
         console.log(
