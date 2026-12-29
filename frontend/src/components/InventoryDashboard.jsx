@@ -195,7 +195,7 @@ const InventoryDashboard = () => {
             setToast({ open: true, msg: 'Cantidad aumentada en el carrito POS', severity: 'success' });
         } else {
             const precioEfectivo = product.precio_oferta ? Number(product.precio_oferta) : Number(product.precio_venta);
-            currentCart.push({ ...product, precio_venta: precioEfectivo, qty: 1 });
+            currentCart.push({ ...product, precio_normal: Number(product.precio_venta), precio_venta: precioEfectivo, qty: 1 });
             localStorage.setItem('pos_cart_temp', JSON.stringify(currentCart));
             setToast({ open: true, msg: '¡Agregado al Carrito! (Ve al Punto de Venta)', severity: 'success' });
         }

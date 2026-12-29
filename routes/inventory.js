@@ -182,8 +182,8 @@ router.post('/scan-out', authenticateToken, async (req, res) => {
         if (userId) {
             const totalVenta = precioFinal * cantidad;
             await db.query(
-                'INSERT INTO historial_ventas (producto_id, cantidad, precio_unitario, total_venta, user_id, fecha_venta) VALUES ($1, $2, $3, $4, $5, NOW())',
-                [producto_id, cantidad, precioFinal, totalVenta, userId]
+                'INSERT INTO historial_ventas (producto_id, cantidad, precio_unitario, total_venta, user_id, precio_lista, fecha_venta) VALUES ($1, $2, $3, $4, $5, $6, NOW())',
+                [producto_id, cantidad, precioFinal, totalVenta, userId, parseFloat(precio_base)]
             );
         }
 
@@ -323,7 +323,10 @@ router.get('/sales-history', authenticateToken, async (req, res) => {
                 h.cantidad,
                 h.precio_unitario as "precio_unitario",
                 h.total_venta as "totalVenta",
+                h.precio_lista,
                 p.nombre as producto,
+                COALESCE(NULLIF(p.categoria, ''), 'Sin Categoría') as categoria,
+                p.genero,
                 p.codigo_barras as codigo,
                 p.imagen_url,   -- 🟢 NECESARIO PARA LA FOTO
                 p.marca,        -- 🟢 NECESARIO PARA LA MARCA

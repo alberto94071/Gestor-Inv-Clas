@@ -11,9 +11,10 @@ import {
 // 2. IMPORTS DE ICONOS (Material Icons)
 import {
     Inventory, AttachMoney, Warning, TrendingUp, BarChart as BarIcon,
-    ShowChart, Lock, Person, CalendarMonth, ArrowBack, Sell, DateRange
+    ShowChart, Lock, Person, CalendarMonth, ArrowBack, Sell, DateRange, Category
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
+import CategorySalesReport from './CategorySalesReport';
 
 // 3. IMPORTS DE GRÁFICAS (Recharts)
 import { 
@@ -396,6 +397,7 @@ const StatsDashboard = () => {
                             <Tab icon={<Person />} label="Por Vendedor" />
                             <Tab icon={<CalendarMonth />} label="Mensual Global" />
                             <Tab icon={<DateRange />} label="Desglose Mensual" />
+                            <Tab icon={<Category />} label="Por Categoría" />
                         </Tabs>
                     </Paper>
                 )}
@@ -687,6 +689,13 @@ const StatsDashboard = () => {
                                     )}
                                 </Grid>
                             </Paper>
+                        </Grid>
+                    )}
+
+                    {/* 6. VENTAS POR CATEGORÍA (ADMIN - TAB 4) */}
+                    {userRole === 'admin' && tabIndex === 4 && (
+                        <Grid item xs={12} sx={{ width: '100%' }}>
+                            <CategorySalesReport salesHistory={salesHistory} adjustDate={adjustDateToGT} />
                         </Grid>
                     )}
 
