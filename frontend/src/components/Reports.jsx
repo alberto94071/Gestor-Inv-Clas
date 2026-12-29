@@ -9,6 +9,7 @@ import {
     CalendarMonth, Person, Tag, BrandingWatermark, Close, ImageNotSupported
 } from '@mui/icons-material';
 import API from '../api/axiosInstance'; 
+import { calcularDescuentos, filaDescuento80mm, totales80mm, notaDescuentoCarta, totalesCarta } from '../utils/recibo';
 
 // --- UTILIDADES ---
 const formatCurrency = (amount) => `Q${Number(amount).toFixed(2)}`;
@@ -161,7 +162,14 @@ const Row = ({ row, onReprint, onViewImage }) => { // 🟢 Recibimos la función
                                             </TableCell>
 
                                             <TableCell align="right">{item.cantidad}</TableCell>
-                                            <TableCell align="right">{formatCurrency(item.precio_unitario)}</TableCell>
+                                            <TableCell align="right">
+                                                {formatCurrency(item.precio_unitario)}
+                                                {item.precio_lista && Number(item.precio_lista) > Number(item.precio_unitario) && (
+                                                    <Typography variant="caption" sx={{ display: 'block', textDecoration: 'line-through', color: '#999' }}>
+                                                        {formatCurrency(item.precio_lista)}
+                                                    </Typography>
+                                                )}
+                                            </TableCell>
                                             <TableCell align="right">
                                                 {formatCurrency(Number(item.precio_unitario) * Number(item.cantidad))}
                                             </TableCell>
@@ -228,6 +236,7 @@ const Reports = () => {
                 producto: item.producto,
                 cantidad: item.cantidad,
                 precio_unitario: precio,
+                precio_lista: item.precio_lista, // precio normal al momento de la venta (null en ventas antiguas)
                 imagen_url: item.imagen_url,      
                 marca: item.marca,                
                 codigo: item.codigo || item.codigo_barras, 
@@ -269,6 +278,12 @@ const Reports = () => {
             if (!printWindow) return alert("Permite las ventanas emergentes.");
 
             const totalPrint = saleRow.totalVenta;
+            // Descuentos: solo en ventas registradas con precio normal guardado
+            const resumenPrint = calcularDescuentos(saleRow.items.map(item => ({
+                normal: item.precio_lista,
+                vendido: item.precio_unitario,
+                cantidad: item.cantidad
+            })));
             const fechaVisual = formatDateTime(saleRow.fecha); 
             const qrUrl = config.instagram_url ? `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(config.instagram_url)}` : '';
 
@@ -302,17 +317,18 @@ const Reports = () => {
                 <table style="width:100%; border-collapse:collapse; font-size: 11px;">
                     <thead><tr><th align="left">PROD</th><th align="center">CANT</th><th align="right">TOTAL</th></tr></thead>
                     <tbody>
-                        ${saleRow.items.map(item => `
+                        ${saleRow.items.map((item, i) => `
                             <tr>
                                 <td style="padding-top:4px;">${item.producto.substring(0,25)}</td>
                                 <td align="center" style="padding-top:4px;">${item.cantidad}</td>
                                 <td align="right" style="padding-top:4px;">Q${(Number(item.precio_unitario) * Number(item.cantidad)).toFixed(2)}</td>
                             </tr>
+                            ${filaDescuento80mm(resumenPrint.detalles[i], Number(item.cantidad))}
                         `).join('')}
                     </tbody>
                 </table>
                 <div class="divider"></div>
-                <div class="info-row bold" style="font-size: 14px; margin-top: 5px;"><span>TOTAL:</span> <span>Q${totalPrint.toFixed(2)}</span></div>
+                ${totales80mm(resumenPrint, null)}
                 <div class="socials-container center">
                     <div class="bold" style="font-size: 11px; margin-bottom: 4px;">¡SÍGUENOS!</div>
                     <div class="social-item-mini"><img src="${ICON_IG}" class="social-icon-mini"/> <span>@potters_store_</span></div>
@@ -377,6 +393,7 @@ const Reports = () => {
                                     ${item.producto} 
                                     ${item.marca ? `(${item.marca})` : ''}
                                     ${item.codigo ? `[${item.codigo}]` : ''}
+                                    ${notaDescuentoCarta(resumenPrint.detalles[saleRow.items.indexOf(item)])}
                                 </td>
                                 <td style="text-align:center">${item.cantidad}</td>
                                 <td style="text-align:right">Q${Number(item.precio_unitario).toFixed(2)}</td>
@@ -385,10 +402,11 @@ const Reports = () => {
                         `).join('')}
                     </tbody>
                 </table>
+                ${resumenPrint.descuento > 0 ? `<div style="margin-top:15px;">${totalesCarta(resumenPrint, null)}</div>` : `
                  <div class="total-row final">
                     <span>TOTAL A PAGAR:</span>
                     <span>Q${totalPrint.toFixed(2)}</span>
-                </div>
+                </div>`}
                 <div class="footer">
                     <div class="stamp">PAGADO</div>
                     <div style="display:flex; align-items:center;">

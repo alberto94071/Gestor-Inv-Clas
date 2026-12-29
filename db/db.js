@@ -41,6 +41,13 @@ const runMigrations = async () => {
             ADD COLUMN IF NOT EXISTS genero VARCHAR(50) DEFAULT 'General';
         `);
 
+        // Precio de lista (normal) al momento de la venta, para mostrar descuentos en el recibo.
+        // Solo agrega la columna: las ventas anteriores quedan intactas (con NULL).
+        await pool.query(`
+            ALTER TABLE historial_ventas
+            ADD COLUMN IF NOT EXISTS precio_lista NUMERIC(10,2) NULL;
+        `);
+
         // Insert default categories
         console.log('Verificando categorías por defecto...');
         const defaultCats = [

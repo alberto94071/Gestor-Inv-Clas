@@ -9,6 +9,8 @@ import {
     ShoppingCart, Print, RemoveShoppingCart, AdminPanelSettings
 } from '@mui/icons-material';
 import API from '../api/axiosInstance'; 
+import PaymentDialog from './PaymentDialog';
+import { calcularDescuentos, filaDescuento80mm, totales80mm, notaDescuentoCarta, totalesCarta } from '../utils/recibo';
 
 // Helper moneda
 const formatCurrency = (amount) => `Q${Number(amount).toFixed(2)}`;
@@ -32,6 +34,10 @@ const PointOfSale = () => {
     // Guardar última venta
     const [lastSaleCart, setLastSaleCart] = useState(null);
     const [lastTicketId, setLastTicketId] = useState(null);
+    const [lastSalePago, setLastSalePago] = useState(null);
+
+    // Ventana de cobro (Pagó con / Cambio)
+    const [pagoOpen, setPagoOpen] = useState(false);
 
     const inputRef = useRef(null);
 
@@ -58,8 +64,24 @@ const PointOfSale = () => {
     // 2. Verificamos si es admin (convertimos a minúsculas por si acaso)
     const isAdmin = userRole.toLowerCase() === 'admin';
 
+    // Precio normal (de catálogo) de un ítem del carrito.
+    // Carritos guardados antes de este cambio no traen precio_normal: lo buscamos en el inventario.
+    const precioNormalDe = (item) => {
+        if (item.precio_normal !== undefined && item.precio_normal !== null) return Number(item.precio_normal);
+        const prod = inventory.find(p => p.id === item.id);
+        return prod ? Number(prod.precio_venta) : Number(item.precio_venta);
+    };
+
+    // Descuentos: solo cuenta cuando se vende MÁS BARATO que el precio normal
+    const resumenDe = (items) => calcularDescuentos(items.map(item => ({
+        normal: precioNormalDe(item),
+        vendido: item.precio_venta,
+        cantidad: item.qty
+    })));
+
     // Total Dinámico
-    const total = cart.reduce((acc, item) => acc + (Number(item.precio_venta) * item.qty), 0);
+    const resumen = resumenDe(cart);
+    const total = resumen.total;
 
     // --- 1. CARGA INICIAL ---
     const loadInventory = async () => {
@@ -134,7 +156,7 @@ const PointOfSale = () => {
             updateQuantity(existingItem.id, existingItem.qty + 1, product.cantidad);
         } else {
             const precioEfectivo = product.precio_oferta ? Number(product.precio_oferta) : Number(product.precio_venta);
-            setCart([...cart, { ...product, precio_venta: precioEfectivo, qty: 1 }]);
+            setCart([...cart, { ...product, precio_normal: Number(product.precio_venta), precio_venta: precioEfectivo, qty: 1 }]);
         }
     };
 
@@ -172,7 +194,14 @@ const PointOfSale = () => {
     };
 
     // --- PROCESAR VENTA ---
-    const handleCheckout = async () => {
+    // 1) COBRAR abre la ventana de pago; 2) al confirmar se registra la venta.
+    const handleCheckout = () => {
+        if (cart.length === 0 || loading) return;
+        setError(null);
+        setPagoOpen(true);
+    };
+
+    const procesarVenta = async (pago) => {
         if (cart.length === 0) return;
         setLoading(true);
         setError(null);
@@ -190,18 +219,25 @@ const PointOfSale = () => {
             const currentCart = [...cart];
             const ticketId = Date.now();
             
-            setLastSaleCart(currentCart);
+            // Guardamos el precio normal en cada ítem para poder re-imprimir igual
+            const cartConNormal = currentCart.map(item => ({ ...item, precio_normal: precioNormalDe(item) }));
+            setLastSaleCart(cartConNormal);
             setLastTicketId(ticketId);
+            setLastSalePago(pago);
+            setPagoOpen(false);
 
-            await handlePrintTicket(currentCart, ticketId, userName);
+            await handlePrintTicket(cartConNormal, ticketId, userName, pago);
 
-            setSuccessMsg("¡Venta registrada con éxito!");
+            setSuccessMsg(pago && pago.metodo === 'efectivo' && pago.cambio > 0
+                ? `¡Venta registrada! Cambio a entregar: ${formatCurrency(pago.cambio)}`
+                : "¡Venta registrada con éxito!");
             setCart([]); 
             localStorage.removeItem('pos_persistent_cart');
             loadInventory();
         } catch (err) {
             const msg = err.response?.data?.error || "Error al procesar la venta.";
             setError(msg);
+            setPagoOpen(false);
         } finally {
             setLoading(false);
             focusInput();
@@ -209,7 +245,7 @@ const PointOfSale = () => {
     };
 
     // --- IMPRESIÓN ---
-    const handlePrintTicket = async (cartToPrint = cart, ticketId = Date.now(), vendedorName = userName) => {
+    const handlePrintTicket = async (cartToPrint = cart, ticketId = Date.now(), vendedorName = userName, pago = null) => {
         if (!cartToPrint || cartToPrint.length === 0) return;
 
         try {
@@ -219,7 +255,8 @@ const PointOfSale = () => {
             const printWindow = window.open('', '_blank');
             if (!printWindow) return alert("Permite ventanas emergentes para imprimir.");
 
-            const totalPrint = cartToPrint.reduce((acc, item) => acc + (Number(item.precio_venta) * item.qty), 0);
+            const resumenPrint = resumenDe(cartToPrint);
+            const totalPrint = resumenPrint.total;
             const fechaActual = new Date();
 
             const qrUrl = config.instagram_url 
@@ -271,18 +308,19 @@ const PointOfSale = () => {
                 <table>
                     <thead><tr><th align="left">PROD</th><th align="center">CANT</th><th align="right">TOTAL</th></tr></thead>
                     <tbody>
-                        ${cartToPrint.map(item => `
+                        ${cartToPrint.map((item, i) => `
                             <tr>
                                 <td>${item.nombre.substring(0,18)}</td>
                                 <td align="center">${item.qty}</td>
                                 <td align="right">Q${(Number(item.precio_venta) * item.qty).toFixed(2)}</td>
                             </tr>
+                            ${filaDescuento80mm(resumenPrint.detalles[i], item.qty)}
                         `).join('')}
                     </tbody>
                 </table>
                 
                 <div class="divider"></div>
-                <div class="info-row bold" style="font-size: 14px; margin-top: 5px;"><span>TOTAL:</span> <span>Q${totalPrint.toFixed(2)}</span></div>
+                ${totales80mm(resumenPrint, pago)}
                 
                 <div class="socials-container center">
                     <div class="bold" style="font-size: 11px; margin-bottom: 4px;">¡SÍGUENOS!</div>
@@ -305,10 +343,10 @@ const PointOfSale = () => {
                 <table style="width:100%; margin-top:20px;">
                     <thead><tr><th align="left">Producto</th><th>Cant.</th><th align="right">Total</th></tr></thead>
                     <tbody>
-                        ${cartToPrint.map(item => `<tr><td>${item.nombre}</td><td align="center">${item.qty}</td><td align="right">Q${(item.precio_venta * item.qty).toFixed(2)}</td></tr>`).join('')}
+                        ${cartToPrint.map((item, i) => `<tr><td>${item.nombre}${notaDescuentoCarta(resumenPrint.detalles[i])}</td><td align="center">${item.qty}</td><td align="right">Q${(item.precio_venta * item.qty).toFixed(2)}</td></tr>`).join('')}
                     </tbody>
                 </table>
-                <h2 style="text-align:right;">Total: Q${totalPrint.toFixed(2)}</h2>
+                <div style="margin-top:20px;">${totalesCarta(resumenPrint, pago)}</div>
             `;
 
             const html = `<html><head><title>Ticket ${ticketId}</title><style>${esCarta ? estilosCarta : estilos80mm}</style></head><body>${esCarta ? contenidoCarta : contenido80mm}</body></html>`;
@@ -365,13 +403,14 @@ const PointOfSale = () => {
     // Atajos
     useEffect(() => {
         const handleKeyDown = (event) => {
+            if (pagoOpen) return; // La ventana de cobro maneja sus propias teclas
             if (document.activeElement.tagName === 'INPUT' && document.activeElement !== inputRef.current) return;
             if (event.key === 'F2') { event.preventDefault(); if (inputRef.current) inputRef.current.focus(); }
             if (event.key === 'F9') { event.preventDefault(); handleCheckout(); }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [cart]); 
+    }, [cart, pagoOpen, loading]); 
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', p: 2 }}>
@@ -392,7 +431,7 @@ const PointOfSale = () => {
                 {lastSaleCart && (
                     <Button 
                         startIcon={<Print />} 
-                        onClick={() => handlePrintTicket(lastSaleCart, lastTicketId, userName)}
+                        onClick={() => handlePrintTicket(lastSaleCart, lastTicketId, userName, lastSalePago)}
                         variant="outlined" size="small" color="secondary"
                     >
                         Re-imprimir Ticket
@@ -481,7 +520,23 @@ const PointOfSale = () => {
                                                 </Typography>
                                             )}
                                         </TableCell>
-                                        <TableCell align="right">{formatCurrency(item.precio_venta * item.qty)}</TableCell>
+                                        <TableCell align="right">
+                                            {formatCurrency(item.precio_venta * item.qty)}
+                                            {(() => {
+                                                const normal = precioNormalDe(item);
+                                                if (!(normal > Number(item.precio_venta))) return null;
+                                                return (
+                                                    <Box>
+                                                        <Typography variant="caption" sx={{ textDecoration: 'line-through', color: '#999', display: 'block' }}>
+                                                            {formatCurrency(normal * item.qty)}
+                                                        </Typography>
+                                                        <Chip size="small" color="error" variant="outlined"
+                                                            label={`-${formatCurrency((normal - Number(item.precio_venta)) * item.qty)}`}
+                                                            sx={{ height: 18, fontSize: '0.65rem' }} />
+                                                    </Box>
+                                                );
+                                            })()}
+                                        </TableCell>
                                         <TableCell>
                                             <Tooltip title="Eliminar del carrito">
                                                 <IconButton size="small" color="error" onClick={() => removeFromCart(item.id)}><Delete /></IconButton>
@@ -502,6 +557,18 @@ const PointOfSale = () => {
                     </TableContainer>
 
                     <Box sx={{ mt: 'auto', pt: 2, borderTop: '2px dashed #ccc', flexShrink: 0 }}>
+                        {resumen.descuento > 0 && (
+                            <Box sx={{ px: 2, mb: 1 }}>
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                                    <Typography color="textSecondary">Precio normal:</Typography>
+                                    <Typography color="textSecondary">{formatCurrency(resumen.subtotal)}</Typography>
+                                </Box>
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                                    <Typography sx={{ color: '#c62828', fontWeight: 'bold' }}>Descuento:</Typography>
+                                    <Typography sx={{ color: '#c62828', fontWeight: 'bold' }}>-{formatCurrency(resumen.descuento)}</Typography>
+                                </Box>
+                            </Box>
+                        )}
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2, px: 2 }}>
                             <Typography variant="h4" fontWeight="bold">TOTAL:</Typography>
                             <Typography variant="h4" fontWeight="bold" color="primary">{formatCurrency(total)}</Typography>
@@ -526,6 +593,15 @@ const PointOfSale = () => {
                     </Box>
                 </Paper>
             </Box>
+
+            <PaymentDialog
+                open={pagoOpen}
+                total={total}
+                descuento={resumen.descuento}
+                loading={loading}
+                onClose={() => { setPagoOpen(false); focusInput(); }}
+                onConfirm={procesarVenta}
+            />
         </Box>
     );
 };
