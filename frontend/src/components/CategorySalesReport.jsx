@@ -4,9 +4,9 @@ import React, { useState, useMemo } from 'react';
 import {
     Paper, Box, Typography, FormControl, InputLabel, Select, MenuItem, Divider, Grid,
     Card, CardContent, Table, TableHead, TableRow, TableCell, TableBody, TableContainer,
-    LinearProgress, Alert, Chip
+    LinearProgress, Alert, Chip, ToggleButton, ToggleButtonGroup, Button
 } from '@mui/material';
-import { Category, EmojiEvents } from '@mui/icons-material';
+import { Category, EmojiEvents, Wc, Download } from '@mui/icons-material';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Cell
 } from 'recharts';
@@ -14,6 +14,37 @@ import {
 var COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#ff5722', '#3f51b5', '#e91e63', '#009688', '#795548'];
 var MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 var MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+var nombreGenero = function nombreGenero(g) {
+    if (!g || g === 'General') return 'Sin género';
+    return g;
+};
+
+// Orden preferido de columnas de género
+var ORDEN_GENEROS = ['Hombre', 'Mujer', 'Niño', 'Niña', 'Unisex', 'Bebé', 'Sin género'];
+var ordenarGeneros = function ordenarGeneros(a, b) {
+    var ia = ORDEN_GENEROS.indexOf(a); var ib = ORDEN_GENEROS.indexOf(b);
+    if (ia === -1) ia = 50; if (ib === -1) ib = 50;
+    return ia === ib ? a.localeCompare(b) : ia - ib;
+};
+
+// Descarga un CSV que Excel abre directamente (con acentos correctos)
+var descargarCSV = function descargarCSV(nombreArchivo, filas) {
+    var escapar = function escapar(v) {
+        var t = v === null || v === undefined ? '' : String(v);
+        return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    var contenido = filas.map(function linea(f) { return f.map(escapar).join(','); }).join('\r\n');
+    var blob = new Blob(['\uFEFF' + contenido], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = nombreArchivo;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+};
 
 var formatQ = function formatQ(n) {
     return 'Q' + (Number(n) || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -26,11 +57,14 @@ var CategorySalesReport = function CategorySalesReport(props) {
 
     var yearState = useState(hoy.getFullYear()); var year = yearState[0]; var setYear = yearState[1];
     var monthState = useState(hoy.getMonth()); var month = monthState[0]; var setMonth = monthState[1];
+    var metricaState = useState('prendas'); var metrica = metricaState[0]; var setMetrica = metricaState[1];
 
     var datos = useMemo(function calcular() {
         // matriz[categoria] = { total: [12], unidades: [12] }
         var matriz = {};
         var totalesMes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        // Detalle categoría × género × mes (para el desglose por género y el Excel)
+        var detalleGenero = {};
         var years = {};
         years[hoy.getFullYear()] = true;
 
@@ -52,6 +86,14 @@ var CategorySalesReport = function CategorySalesReport(props) {
             matriz[cat].total[m] += monto;
             matriz[cat].unidades[m] += cant;
             totalesMes[m] += monto;
+
+            var gen = nombreGenero(sale.genero);
+            var clave = cat + '||' + gen;
+            if (!detalleGenero[clave]) {
+                detalleGenero[clave] = { categoria: cat, genero: gen, total: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], unidades: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+            }
+            detalleGenero[clave].total[m] += monto;
+            detalleGenero[clave].unidades[m] += cant;
         });
 
         var categorias = Object.keys(matriz).map(function fila(cat) {
@@ -92,7 +134,41 @@ var CategorySalesReport = function CategorySalesReport(props) {
 
         categorias.sort(function porAnio(a, b) { return b.totalAnio - a.totalAnio; });
 
+        // --- Desglose por género del periodo elegido ---
+        var detalles = Object.keys(detalleGenero).map(function d(k) { return detalleGenero[k]; });
+        var sumaPeriodo = function sumaPeriodo(arr) {
+            return esAnio ? arr.reduce(function s(a, b) { return a + b; }, 0) : arr[month];
+        };
+        var generosSet = {};
+        var porCatGen = {};
+        detalles.forEach(function acumular(d) {
+            var u = sumaPeriodo(d.unidades);
+            var q = sumaPeriodo(d.total);
+            if (u === 0 && q === 0) return;
+            generosSet[d.genero] = true;
+            if (!porCatGen[d.categoria]) porCatGen[d.categoria] = {};
+            porCatGen[d.categoria][d.genero] = { prendas: u, total: q };
+        });
+        var generosPeriodo = Object.keys(generosSet).sort(ordenarGeneros);
+        var filasGenero = periodo.map(function fila(c) {
+            return { categoria: c.categoria, celdas: porCatGen[c.categoria] || {}, prendas: c.unidades, total: c.total };
+        });
+        var totalesGenero = {};
+        generosPeriodo.forEach(function tot(g) {
+            totalesGenero[g] = { prendas: 0, total: 0 };
+            filasGenero.forEach(function sumar(f) {
+                if (f.celdas[g]) {
+                    totalesGenero[g].prendas += f.celdas[g].prendas;
+                    totalesGenero[g].total += f.celdas[g].total;
+                }
+            });
+        });
+
         return {
+            detalles: detalles,
+            generosPeriodo: generosPeriodo,
+            filasGenero: filasGenero,
+            totalesGenero: totalesGenero,
             categorias: categorias,
             totalesMes: totalesMes,
             periodo: periodo,
@@ -105,6 +181,36 @@ var CategorySalesReport = function CategorySalesReport(props) {
     var top = datos.periodo[0];
     var unidadesPeriodo = datos.periodo.reduce(function s(a, c) { return a + c.unidades; }, 0);
     var nombrePeriodo = month === 'all' ? 'todo ' + year : MESES[month] + ' ' + year;
+
+    // Excel del año completo: una fila por mes, categoría y género, más totales del año
+    var descargarAnio = function descargarAnio() {
+        var filas = [['Año', 'Mes', 'Categoría', 'Género', 'Prendas', 'Total (Q)']];
+        for (var m = 0; m < 12; m++) {
+            datos.detalles
+                .filter(function conVenta(d) { return d.unidades[m] > 0 || d.total[m] > 0; })
+                .sort(function orden(a, b) { return a.categoria.localeCompare(b.categoria) || ordenarGeneros(a.genero, b.genero); })
+                .forEach(function fila(d) {
+                    filas.push([year, MESES[m], d.categoria, d.genero, d.unidades[m], d.total[m].toFixed(2)]);
+                });
+        }
+        filas.push([]);
+        filas.push(['TOTAL DEL AÑO ' + year]);
+        filas.push(['Categoría', 'Género', 'Prendas', 'Total (Q)']);
+        datos.detalles
+            .slice()
+            .sort(function orden(a, b) { return a.categoria.localeCompare(b.categoria) || ordenarGeneros(a.genero, b.genero); })
+            .forEach(function fila(d) {
+                var u = d.unidades.reduce(function s(a, b) { return a + b; }, 0);
+                var q = d.total.reduce(function s(a, b) { return a + b; }, 0);
+                if (u > 0 || q > 0) filas.push([d.categoria, d.genero, u, q.toFixed(2)]);
+            });
+        descargarCSV('ventas-por-categoria-y-genero-' + year + '.csv', filas);
+    };
+
+    var celdaGenero = function celdaGenero(c) {
+        if (!c || (c.prendas === 0 && c.total === 0)) return '—';
+        return metrica === 'prendas' ? String(c.prendas) : formatQ(c.total);
+    };
 
     return (
         <Paper elevation={3} sx={{ p: 3, borderRadius: 4 }}>
@@ -231,8 +337,72 @@ var CategorySalesReport = function CategorySalesReport(props) {
                 </Grid>
             )}
 
+            {/* --- DESGLOSE POR GÉNERO --- */}
+            {datos.filasGenero.length > 0 && (
+                <Box sx={{ mb: 4 }}>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+                        <Typography variant="subtitle1" fontWeight="bold" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Wc color="primary" /> {'Por género — ' + nombrePeriodo}
+                        </Typography>
+                        <ToggleButtonGroup size="small" exclusive value={metrica} onChange={function cambiar(e, v) { if (v) setMetrica(v); }}>
+                            <ToggleButton value="prendas">Prendas</ToggleButton>
+                            <ToggleButton value="total">Quetzales</ToggleButton>
+                        </ToggleButtonGroup>
+                    </Box>
+                    <TableContainer sx={{ overflowX: 'auto' }}>
+                        <Table size="small">
+                            <TableHead>
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 'bold' }}>Categoría</TableCell>
+                                    {datos.generosPeriodo.map(function col(g) {
+                                        return <TableCell key={g} align="right" sx={{ fontWeight: 'bold' }}>{g}</TableCell>;
+                                    })}
+                                    <TableCell align="right" sx={{ fontWeight: 'bold' }}>Total</TableCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {datos.filasGenero.map(function fila(f) {
+                                    return (
+                                        <TableRow key={f.categoria} hover>
+                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{f.categoria}</TableCell>
+                                            {datos.generosPeriodo.map(function celda(g) {
+                                                var c = f.celdas[g];
+                                                var vacia = !c || (c.prendas === 0 && c.total === 0);
+                                                return <TableCell key={g} align="right" sx={{ whiteSpace: 'nowrap', color: vacia ? '#bbb' : 'inherit' }}>{celdaGenero(c)}</TableCell>;
+                                            })}
+                                            <TableCell align="right" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                                                {metrica === 'prendas' ? f.prendas : formatQ(f.total)}
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 'bold' }}>TOTAL</TableCell>
+                                    {datos.generosPeriodo.map(function celda(g) {
+                                        return <TableCell key={g} align="right" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>{celdaGenero(datos.totalesGenero[g])}</TableCell>;
+                                    })}
+                                    <TableCell align="right" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                                        {metrica === 'prendas' ? unidadesPeriodo : formatQ(datos.totalPeriodo)}
+                                    </TableCell>
+                                </TableRow>
+                            </TableBody>
+                        </Table>
+                    </TableContainer>
+                    {datos.generosPeriodo.indexOf('Sin género') >= 0 && (
+                        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
+                            "Sin género" son productos registrados sin género. Puedes asignárselo editándolos en Inventario.
+                        </Typography>
+                    )}
+                </Box>
+            )}
+
             {/* --- TABLA ANUAL: CATEGORÍA × MES --- */}
-            <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>{'Resumen ' + year + ' por mes'}</Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+                <Typography variant="subtitle1" fontWeight="bold">{'Resumen ' + year + ' por mes'}</Typography>
+                <Button variant="outlined" size="small" startIcon={<Download />} onClick={descargarAnio} disabled={datos.detalles.length === 0}>
+                    {'Descargar Excel ' + year + ' (categoría y género)'}
+                </Button>
+            </Box>
             <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
                 En verde, la categoría que más vendió cada mes. Haz clic en un mes para ver su detalle arriba.
             </Typography>
