@@ -10,6 +10,7 @@ import { Category, EmojiEvents, Wc, Download } from '@mui/icons-material';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Cell
 } from 'recharts';
+import SizeSalesBreakdown, { normalizarTalla } from './SizeSalesBreakdown';
 
 var COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#ff5722', '#3f51b5', '#e91e63', '#009688', '#795548'];
 var MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -65,6 +66,8 @@ var CategorySalesReport = function CategorySalesReport(props) {
         var totalesMes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         // Detalle categoría × género × mes (para el desglose por género y el Excel)
         var detalleGenero = {};
+        // Detalle categoría × género × talla × mes (solo para el Excel)
+        var detalleTalla = {};
         var years = {};
         years[hoy.getFullYear()] = true;
 
@@ -94,6 +97,14 @@ var CategorySalesReport = function CategorySalesReport(props) {
             }
             detalleGenero[clave].total[m] += monto;
             detalleGenero[clave].unidades[m] += cant;
+
+            var talla = normalizarTalla(sale.talla);
+            var claveT = clave + '||' + talla;
+            if (!detalleTalla[claveT]) {
+                detalleTalla[claveT] = { categoria: cat, genero: gen, talla: talla === 'SIN TALLA' ? 'Sin talla' : talla, total: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], unidades: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+            }
+            detalleTalla[claveT].total[m] += monto;
+            detalleTalla[claveT].unidades[m] += cant;
         });
 
         var categorias = Object.keys(matriz).map(function fila(cat) {
@@ -166,6 +177,7 @@ var CategorySalesReport = function CategorySalesReport(props) {
 
         return {
             detalles: detalles,
+            detallesTalla: Object.keys(detalleTalla).map(function d(k) { return detalleTalla[k]; }),
             generosPeriodo: generosPeriodo,
             filasGenero: filasGenero,
             totalesGenero: totalesGenero,
@@ -184,27 +196,30 @@ var CategorySalesReport = function CategorySalesReport(props) {
 
     // Excel del año completo: una fila por mes, categoría y género, más totales del año
     var descargarAnio = function descargarAnio() {
-        var filas = [['Año', 'Mes', 'Categoría', 'Género', 'Prendas', 'Total (Q)']];
+        var ordenar = function ordenar(a, b) {
+            return a.categoria.localeCompare(b.categoria) || ordenarGeneros(a.genero, b.genero) || a.talla.localeCompare(b.talla, 'es', { numeric: true });
+        };
+        var filas = [['Año', 'Mes', 'Categoría', 'Género', 'Talla', 'Prendas', 'Total (Q)']];
         for (var m = 0; m < 12; m++) {
-            datos.detalles
+            datos.detallesTalla
                 .filter(function conVenta(d) { return d.unidades[m] > 0 || d.total[m] > 0; })
-                .sort(function orden(a, b) { return a.categoria.localeCompare(b.categoria) || ordenarGeneros(a.genero, b.genero); })
+                .sort(ordenar)
                 .forEach(function fila(d) {
-                    filas.push([year, MESES[m], d.categoria, d.genero, d.unidades[m], d.total[m].toFixed(2)]);
+                    filas.push([year, MESES[m], d.categoria, d.genero, d.talla, d.unidades[m], d.total[m].toFixed(2)]);
                 });
         }
         filas.push([]);
         filas.push(['TOTAL DEL AÑO ' + year]);
-        filas.push(['Categoría', 'Género', 'Prendas', 'Total (Q)']);
-        datos.detalles
+        filas.push(['Categoría', 'Género', 'Talla', 'Prendas', 'Total (Q)']);
+        datos.detallesTalla
             .slice()
-            .sort(function orden(a, b) { return a.categoria.localeCompare(b.categoria) || ordenarGeneros(a.genero, b.genero); })
+            .sort(ordenar)
             .forEach(function fila(d) {
                 var u = d.unidades.reduce(function s(a, b) { return a + b; }, 0);
                 var q = d.total.reduce(function s(a, b) { return a + b; }, 0);
-                if (u > 0 || q > 0) filas.push([d.categoria, d.genero, u, q.toFixed(2)]);
+                if (u > 0 || q > 0) filas.push([d.categoria, d.genero, d.talla, u, q.toFixed(2)]);
             });
-        descargarCSV('ventas-por-categoria-y-genero-' + year + '.csv', filas);
+        descargarCSV('ventas-por-categoria-genero-talla-' + year + '.csv', filas);
     };
 
     var celdaGenero = function celdaGenero(c) {
@@ -396,11 +411,22 @@ var CategorySalesReport = function CategorySalesReport(props) {
                 </Box>
             )}
 
+            {/* --- DESGLOSE POR TALLA --- */}
+            <SizeSalesBreakdown
+                salesHistory={salesHistory}
+                adjustDate={adjustDate}
+                year={year}
+                month={month}
+                metrica={metrica}
+                categorias={datos.periodo.map(function n(c) { return c.categoria; })}
+                nombrePeriodo={nombrePeriodo}
+            />
+
             {/* --- TABLA ANUAL: CATEGORÍA × MES --- */}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
                 <Typography variant="subtitle1" fontWeight="bold">{'Resumen ' + year + ' por mes'}</Typography>
                 <Button variant="outlined" size="small" startIcon={<Download />} onClick={descargarAnio} disabled={datos.detalles.length === 0}>
-                    {'Descargar Excel ' + year + ' (categoría y género)'}
+                    {'Descargar Excel ' + year + ' (categoría, género y talla)'}
                 </Button>
             </Box>
             <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
